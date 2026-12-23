@@ -3,8 +3,14 @@
 REST API for the Tarang internship board (fictional EdVyro practice project). Built with **Node.js, Express 5 and SQLite** (Node's built-in `node:sqlite`), with a predictable JSON envelope, validation on every input and pagination.
 
 ## Live demo
-- URL: https://intership-api.onrender.com/
+- URL: https://intership-api.onrender.com/api/internships
+- Note: free hosting. The first request after a pause can take up to a minute.
 
+Try these:
+- Health check: https://intership-api.onrender.com/api/health
+- One internship: https://intership-api.onrender.com/api/internships/INT-101
+- Remote only, 5 per page: https://intership-api.onrender.com/api/internships?mode=Remote&pageSize=5
+- Search by skill: https://intership-api.onrender.com/api/internships?q=sql
 ## Run it on your computer
 Needs Node.js 22.13 or newer (`node --version`).
 ```
