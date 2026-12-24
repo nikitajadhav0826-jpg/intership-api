@@ -7,17 +7,39 @@
 
   /** Only http and https links are allowed. javascript:, data: and others are refused. */
   function isSafeUrl(text) {
-    throw new Error('TODO: isSafeUrl (use new URL(text) inside try/catch and check url.protocol)');
+    if (typeof text !== 'string') return false;
+    try {
+      const url = new URL(text);
+      return url.protocol === 'http:' || url.protocol === 'https:';
+    } catch {
+      return false;
+    }
   }
+
+  const text = (value) => (typeof value === 'string' ? value.trim() : '');
 
   /**
    * input = { name, email, portfolio_url, message }
    * returns { ok: boolean, errors: { field: message }, clean: { trimmed values } }
    * Rules: name 2-80 characters after trimming; email must match EMAIL (max 254);
-   * portfolio_url optional but must be safe when given; message optional, max 1000 characters.
+   * portfolio_url optional but must be safe when given (max 300 characters); message optional, max 1000 characters.
    */
   function validateApplication(input) {
-    throw new Error('TODO: validateApplication');
+    const source = input && typeof input === 'object' ? input : {};
+    const clean = {
+      name: text(source.name),
+      email: text(source.email),
+      portfolio_url: text(source.portfolio_url),
+      message: text(source.message),
+    };
+    const errors = {};
+    if (clean.name.length < 2 || clean.name.length > 80) errors.name = 'Enter your full name (2-80 characters).';
+    if (clean.email.length > 254 || !EMAIL.test(clean.email)) errors.email = 'Enter a valid email address.';
+    if (clean.portfolio_url && (clean.portfolio_url.length > 300 || !isSafeUrl(clean.portfolio_url))) {
+      errors.portfolio_url = 'Use a link that starts with http:// or https:// (up to 300 characters).';
+    }
+    if (clean.message.length > 1000) errors.message = 'Keep the message under 1000 characters.';
+    return { ok: Object.keys(errors).length === 0, errors, clean };
   }
 
   const api = { isSafeUrl, validateApplication, EMAIL };

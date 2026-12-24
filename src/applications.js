@@ -14,13 +14,33 @@ function applicationsRouter(db, { limit = { windowMs: 10 * 60 * 1000, max: 5 } }
   const router = express.Router();
 
   router.post('/api/internships/:id/applications', rateLimit(limit), (req, res) => {
-    // TODO 1: look up the internship with a ? placeholder -> 404 if missing
-    // TODO 2: applications_open === 0 -> 409 APPLICATIONS_CLOSED
-    // TODO 3: const result = validateApplication(req.body || {}); not ok -> 400 with details built from result.errors
-    // TODO 4: INSERT with placeholders, using result.clean. A UNIQUE error means the same email already
-    //         applied (the column is COLLATE NOCASE) -> 409 DUPLICATE_APPLICATION. Hint: error.message includes 'UNIQUE'.
-    // TODO 5: log one line WITHOUT the name, email, URL or message, e.g. "application saved internship=INT-101 id=7"
-    return fail(res, 501, 'NOT_IMPLEMENTED', 'Not built yet');
+    const internship = db.prepare('SELECT id, applications_open FROM internships WHERE id = ?').get(req.params.id);
+    if (!internship) return fail(res, 404, 'NOT_FOUND', `No internship with id ${req.params.id}`);
+    if (internship.applications_open === 0) {
+      return fail(res, 409, 'APPLICATIONS_CLOSED', 'Applications for this internship are closed.');
+    }
+
+    const result = validateApplication(req.body || {});
+    if (!result.ok) {
+      const details = Object.entries(result.errors).map(([field, message]) => ({ field, message }));
+      return fail(res, 400, 'VALIDATION_ERROR', 'Some fields are not valid', details);
+    }
+
+    const { name, email, portfolio_url: url, message } = result.clean;
+    try {
+      const info = db.prepare(
+        'INSERT INTO applications (internship_id, applicant_name, applicant_email, portfolio_url, message) VALUES (?, ?, ?, ?, ?)'
+      ).run(internship.id, name, email, url || null, message || null);
+      const row = db.prepare('SELECT id, internship_id, created_at FROM applications WHERE id = ?').get(info.lastInsertRowid);
+      // Log ids only: never the name, email, link or message.
+      console.log(`application saved internship=${row.internship_id} id=${row.id}`);
+      return ok(res, row, {}, 201);
+    } catch (error) {
+      if (String(error.message).includes('UNIQUE')) {
+        return fail(res, 409, 'DUPLICATE_APPLICATION', 'You have already applied to this internship with this email.');
+      }
+      throw error;
+    }
   });
 
   return router;

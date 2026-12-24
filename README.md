@@ -1,33 +1,31 @@
-# Internship board API
+# Internship board: secure integration
 
-REST API for the Tarang internship board (fictional EdVyro practice project). Built with **Node.js, Express 5 and SQLite** (Node's built-in `node:sqlite`), with a predictable JSON envelope, validation on every input and pagination.
+Full stack internship board for a fictional organisation (Tarang Learning Collective). A plain HTML/CSS/JavaScript front end talks to an Express + SQLite API. People can search internships and send an application through a form that is checked in the browser **and** on the server.
 
 ## Live demo
-- URL: https://intership-api.onrender.com/api/internships
-- Note: free hosting. The first request after a pause can take up to a minute.
+- Site: https://intership-api.onrender.com/
+- API: https://intership-api.onrender.com/api/internships
+- Free hosting: the first request after a pause can take up to a minute.
 
-Try these:
-- Health check: https://intership-api.onrender.com/api/health
-- One internship: https://intership-api.onrender.com/api/internships/INT-101
-- Remote only, 5 per page: https://intership-api.onrender.com/api/internships?mode=Remote&pageSize=5
-- Search by skill: https://intership-api.onrender.com/api/internships?q=sql
+## What it does
+- Loads internships from the API with a loading state, an error state with **Retry** (retries with back-off on network errors and server errors), an empty state and **Load more** paging
+- Search by role or skill, filter by domain and work mode (done on the server)
+- Apply dialog with labels, errors next to each field, focus on the first error, a disabled Send button while sending, and clear messages for success, duplicate (409), closed role (409), too many tries (429) and network failure
+- Same form rules in the browser and on the server (`shared/validate-application.js`)
+- Security: rate limit, security headers, parameterised queries, safe links only, no personal data in logs
+
 ## Run it on your computer
 Needs Node.js 22.13 or newer (`node --version`).
 ```
 npm install
 npm run seed          # creates data/board.db and loads 24 internships
-npm start             # http://localhost:4000/api/internships
+npm start             # http://localhost:4000  (site and API)
+npm test
 ```
 Node prints "ExperimentalWarning: SQLite is an experimental feature" once. That is expected.
 
 ## Tests
-```
-npm test
-```
-Result: `tests 13, pass 13, fail 0`
-
-## Data model
-Table `internships` (see `db/schema.sql`): `id` (`INT-` + 3 or more digits), `title`, `domain`, `mode`, `location`, `skills` (JSON array stored as text), `openings`, `duration_weeks`, `apply_by`, `applications_open`, `summary`, `team`, `organisation`. SQLite `CHECK` constraints repeat the main rules as a second safety net. A second table, `applications`, has a unique rule on (internship, email) and two indexes speed up domain and mode filters.
+`npm test` gives `tests 22, pass 22, fail 0`. Full report with the nine manual browser checks: [`test_report.md`](test_report.md).
 
 ## API
 Full spec: [`api_contract.md`](api_contract.md)
@@ -35,60 +33,47 @@ Full spec: [`api_contract.md`](api_contract.md)
 | Method | Path | Success | Errors |
 |---|---|---|---|
 | GET | `/api/health` | 200 | |
-| GET | `/api/internships?q=&domain=&mode=&page=&pageSize=` | 200 list + `pagination` | 400 |
+| GET | `/api/internships?q=&domain=&mode=&page=&pageSize=` | 200 + `pagination` | 400 |
 | GET | `/api/internships/:id` | 200 | 404 |
-| POST | `/api/internships` | 201 + `Location` header | 400, 409 |
+| POST | `/api/internships` | 201 | 400, 409 |
 | PATCH | `/api/internships/:id` | 200 | 400, 404 |
 | DELETE | `/api/internships/:id` | 204 | 404 |
+| POST | `/api/internships/:id/applications` | 201 | 400, 404, 409, 429 |
 
-Every success is `{ "status": "ok", "data": ... }` (lists add `pagination`). Every failure is `{ "status": "error", "error": { "code", "message", "details?" } }`.
+Every answer uses one envelope: `{ "status": "ok", "data": ... }` or `{ "status": "error", "error": { "code", "message", "details?" } }`.
 
-## Example requests and real responses
-
-**List with filter and paging**
+**Example application**
 ```
-GET /api/internships?domain=UI%2FUX&pageSize=2
+POST /api/internships/INT-101/applications
+{ "name": "Riya Kulkarni", "email": "riya.k@example.com", "portfolio_url": "https://example.com/riya", "message": "I build small web apps." }
 ```
-```json
-{ "status": "ok",
-  "data": [ { "id": "INT-103", "title": "UI/UX Intern", "domain": "UI/UX", "mode": "Remote", "skills": ["Figma", "Research", "Accessibility"], "...": "..." },
-            { "id": "INT-106", "title": "Accessibility Tester Intern", "...": "..." } ],
-  "pagination": { "page": 1, "pageSize": 2, "total": 4, "totalPages": 2 } }
-```
+`201` -> `{ "status": "ok", "data": { "id": 1, "internship_id": "INT-101", "created_at": "..." } }`
 
-**Search by skill and mode** (`?q=figma&mode=Remote`) returns `INT-103` and `INT-123`.
+Same email again (any letter case): `409 DUPLICATE_APPLICATION`. A `javascript:` link: `400 VALIDATION_ERROR` with `details: [{ "field": "portfolio_url", ... }]`. More requests: `requests-security.http`, `requests.http`.
 
-**Create** (`POST /api/internships`)
-```json
-{ "id": "INT-301", "title": "Mobile Developer Intern", "domain": "Full Stack Development", "mode": "Remote",
-  "location": "India", "skills": ["Flutter", "Dart"], "openings": 2, "duration_weeks": 8, "apply_by": "2027-02-15" }
-```
-Response: `201 Created`, header `Location: /api/internships/INT-301`, body `{ "status": "ok", "data": { ... } }`.
+## Security summary
+Short checklist with where each item lives in the code: [`security_checklist.md`](security_checklist.md).
+- Rules shared by browser and server; the server never trusts the browser
+- Only `http` and `https` links; names and titles are shown with `textContent`, never `innerHTML`
+- Every SQL value goes through `?`; a UNIQUE rule (email ignoring capitals) stops duplicates
+- Rate limit with `Retry-After`; `trust proxy` set so the limit is per visitor on Render
+- Content-Security-Policy, nosniff, no-referrer, frame blocking, no `X-Powered-By`
+- Logs contain ids only; errors never show stack traces; `.env` is not in Git
 
-**Update** (`PATCH /api/internships/INT-301` with `{ "openings": 5, "applications_open": false }`): `200`, only those fields change.
+## Screenshots
+| Board (desktop) | Form with errors | Application sent |
+|---|---|---|
+| ![Board](screenshots/desktop-board.png) | ![Errors](screenshots/form-errors.png) | ![Sent](screenshots/apply-success.png) |
 
-**Delete** (`DELETE /api/internships/INT-301`): `204` with no body; a second delete gives `404`.
+| Duplicate (409) | Too many tries (429) | API down + Retry | Mobile 360 px |
+|---|---|---|---|
+| ![Duplicate](screenshots/duplicate.png) | ![429](screenshots/rate-limited.png) | ![Down](screenshots/api-down.png) | ![Mobile](screenshots/mobile-board.png) |
 
-**Bad input**
-```
-GET /api/internships?page=0
-```
-```json
-{ "status": "error", "error": { "code": "VALIDATION_ERROR", "message": "Some query parameters are not valid",
-  "details": [ { "field": "page", "message": "A whole number, 1 or more" } ] } }
-```
-Broken JSON gives `400 BAD_JSON`; a duplicate id gives `409 CONFLICT`; an unknown route gives `404 NOT_FOUND`.
-
-More ready-made requests: `requests.http` (VS Code REST Client) and `curl_examples.sh`.
-
-## Security and quality checks
-- Every query uses `?` placeholders; request values are never pasted into SQL text. A test request containing `'; DROP TABLE internships;--` found nothing and the table was unharmed.
-- `%` and `_` in the search box are escaped, so they are searched as plain text.
-- Unknown fields are rejected, so clients cannot set columns I did not plan for. The `id` cannot be changed.
-- Body size limited to 20 KB; unexpected errors return a generic 500 with no stack trace.
-- `node_modules`, the `.db` file and `.env` are in `.gitignore`.
+## Deploy on Render
+Build command `npm install`, start command `npm run seed && npm start`, environment `NODE_VERSION=22.14.0`. The app detects Render and trusts one proxy (or set `TRUST_PROXY=1`). The free disk is wiped on restart, so the seed runs each time; applications saved through the form are lost on restart.
 
 ## Decisions and limits
-- SQLite keeps setup to one command; the same SQL would work on PostgreSQL with small changes.
-- `skills` is stored as JSON text, which keeps the table simple. A separate skills table would make exact skill filters faster.
-- Next steps: login for write endpoints, an `/applications` endpoint, and connecting the Task 2 front end to this API.
+- One server serves both the site and the API, so there is no CORS setup.
+- POST requests are never retried automatically; only reads retry.
+- The rate limit lives in memory (resets on restart, not shared between servers). The domain list in the filter is typed in the HTML; a `/api/domains` endpoint would remove that copy.
+- Not done: login for create/edit/delete, email verification, a persistent database on the free host.

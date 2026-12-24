@@ -12,7 +12,25 @@
    * Rejects with an Error after the last failed try (5xx or network error).
    */
   async function fetchJson(url, options = {}) {
-    throw new Error('TODO: fetchJson');
+    const { retries = 2, delayMs = 400, init = {} } = options;
+    const fetchImpl = options.fetchImpl || ((...args) => fetch(...args));
+    let lastError;
+    for (let attempt = 0; attempt <= retries; attempt += 1) {
+      try {
+        const response = await fetchImpl(url, init);
+        if (response.status < 500) {
+          // 2xx-4xx are real answers. 4xx are never retried: the request itself is wrong.
+          let body = null;
+          try { body = await response.json(); } catch { body = null; }
+          return { status: response.status, body };
+        }
+        lastError = new Error(`Server error ${response.status}`);
+      } catch (error) {
+        lastError = error; // network error: worth another try
+      }
+      if (attempt < retries) await sleep(delayMs * 2 ** attempt); // wait, then wait twice as long
+    }
+    throw lastError;
   }
 
   const api = { fetchJson, sleep };

@@ -21,6 +21,7 @@ Every success:
 | POST | /api/internships | 201 + `Location` header | 400 VALIDATION_ERROR, 409 CONFLICT (id exists), 400 BAD_JSON |
 | PATCH | /api/internships/:id | 200 (changed fields only) | 400, 404 |
 | DELETE | /api/internships/:id | 204, no body | 404 |
+| POST | /api/internships/:id/applications | 201 `{ id, internship_id, created_at }` | 400 VALIDATION_ERROR, 404 NOT_FOUND, 409 APPLICATIONS_CLOSED or DUPLICATE_APPLICATION, 429 RATE_LIMITED (with `Retry-After`) |
 | any other | | | 404 NOT_FOUND |
 
 ## Query rules
@@ -69,3 +70,15 @@ Unknown fields are rejected with 400 (clients may not set columns you did not pl
 
 ## Status codes used
 200 OK, 201 Created, 204 No Content, 400 Bad Request, 404 Not Found, 409 Conflict, 413 Payload Too Large, 500 Server Error (no details leaked).
+
+## Application form (Task 3)
+`POST /api/internships/:id/applications` with JSON `{ name, email, portfolio_url?, message? }`.
+
+| Field | Rule |
+|---|---|
+| name | 2 to 80 characters after trimming |
+| email | looks like an email address, up to 254 characters; one application per email per internship (capital letters ignored) |
+| portfolio_url | optional; must be an `http://` or `https://` link, up to 300 characters |
+| message | optional, up to 1000 characters |
+
+Order of checks: unknown internship (404), applications closed (409), invalid fields (400), duplicate (409). The rate limit (default 5 requests per 10 minutes per IP) runs first and answers 429 with a `Retry-After` header in seconds.
